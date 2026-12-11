@@ -75,6 +75,9 @@ The options at the end of the menu are saved in `MarkdownLive.ini` in the Notepa
 
 More shortcuts can be assigned in *Settings → Shortcut Mapper → Plugin commands*.
 
+The WebView2 data of the preview lives in the folder `WebView2` of the plugin config folder. It is shared with
+PathTrail, so both panels use one set of browser processes. The preview is only created when it is shown first.
+
 **Tool panel** (optional)
 
 A slim bar with buttons for all commands and options above – without going through the menu. It is shown via
@@ -91,8 +94,7 @@ Notepad++ toolbar), **at the bottom** (above the status bar) or not at all; hidd
 1. Download the artifact `MarkdownLive-x64` (workflow *MarkdownLive*) or the bundle `NotepadPlugins-x64` (workflow
    *Bundle*) from *Actions*, or the attachment of a release.
 2. Close Notepad++ and copy the contained folder `MarkdownLive` to `…\Notepad++\plugins\`, so that
-   `plugins\MarkdownLive\MarkdownLive.dll` exists. Copy the complete folder (`WebView2Loader.dll` and `assets\` belong
-   to it).
+   `plugins\MarkdownLive\MarkdownLive.dll` exists. Copy the complete folder (`assets\` belongs to it).
 3. Start Notepad++, open a `.md` file and press `Ctrl+Shift+M`.
 
 Requirements: Notepad++ 8.x (64-bit) and the *Microsoft Edge WebView2 Runtime*. It is preinstalled on Windows 11 and
@@ -143,5 +145,6 @@ CMake call only builds the unit tests of the text logic.
 
 GPL-3.0-or-later, see `LICENSE`.
 
-The package contains `WebView2Loader.dll` (Microsoft, BSD-style license, see `WebView2-LICENSE.txt`) and bundled open
+The plugin DLL contains the statically linked WebView2 loader (Microsoft, BSD-style license, see
+`WebView2-LICENSE.txt`) and bundled open
 source libraries (mostly MIT/BSD/Apache-2.0; the license notices are at the end of the files in `assets\`).

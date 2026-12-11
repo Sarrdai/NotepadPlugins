@@ -9,7 +9,9 @@
 #include <atomic>
 #include <cwchar>
 #include <deque>
+#include <filesystem>
 #include <functional>
+#include <thread>
 #include <utility>
 
 #include <WebView2.h>
@@ -95,10 +97,6 @@ using NewWindowRequested =
 using WebResourceRequested =
     Handler<ICoreWebView2WebResourceRequestedEventHandler, ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>;
 using PrintToPdfCompleted = Handler<ICoreWebView2PrintToPdfCompletedHandler, HRESULT, BOOL>;
-
-typedef HRESULT(STDAPICALLTYPE* CreateEnvironmentFn)(
-    PCWSTR browserExecutableFolder, PCWSTR userDataFolder, ICoreWebView2EnvironmentOptions* options,
-    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* handler);
 
 template <typename T>
 void safeRelease(T*& pointer) {
@@ -416,21 +414,17 @@ void PreviewPanel::initWebView() {
                   L"\n\nPlease reinstall the plugin (copy the complete MarkdownLive folder).");
         return;
     }
-    const HMODULE loader = LoadLibraryW((pluginDirectory() + L"\\WebView2Loader.dll").c_str());
-    const auto createEnvironment = loader ? reinterpret_cast<CreateEnvironmentFn>(reinterpret_cast<void*>(
-                                                GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions")))
-                                          : nullptr;
-    if (!createEnvironment) {
-        setStatus(L"WebView2Loader.dll is missing in\n" + pluginDirectory() +
-                  L"\n\nPlease reinstall the plugin (copy the complete MarkdownLive folder).");
-        return;
-    }
-
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // no-op when Notepad++ already did it
 
-    // The default user data folder would be next to notepad++.exe, which is usually not writable.
-    const std::wstring userData = configDirectory() + L"\\MarkdownLive\\WebView2";
+    // The default user data folder would be next to notepad++.exe, which is usually not writable. The folder is
+    // shared with the other WebView2 based plugins, so they share one set of browser processes.
+    const std::wstring userData = configDirectory() + L"\\WebView2";
     SHCreateDirectoryExW(nullptr, userData.c_str(), nullptr);
+    // Profile of earlier versions (one per plugin), removed in the background.
+    std::thread([legacy = configDirectory() + L"\\MarkdownLive\\WebView2"] {
+        std::error_code ec;
+        std::filesystem::remove_all(std::filesystem::path(legacy), ec);
+    }).detach();
 
     auto* handler = new EnvironmentCompleted(
         kIID_EnvironmentCompleted, [this](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
@@ -454,7 +448,7 @@ void PreviewPanel::initWebView() {
             if (FAILED(hr)) setStatus(kRuntimeHint);
             return S_OK;
         });
-    const HRESULT hr = createEnvironment(nullptr, userData.c_str(), nullptr, handler);
+    const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, userData.c_str(), nullptr, handler);
     handler->Release();
     if (FAILED(hr)) setStatus(kRuntimeHint);
 }

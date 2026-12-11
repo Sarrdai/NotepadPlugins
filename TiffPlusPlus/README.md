@@ -5,7 +5,8 @@ Notepad++ plugin for TIFF images (e.g. X-ray images) with embedded XML:
 - **Drop a file into Notepad++ → only the XML part is shown**, indented and with XML syntax highlighting.
   Only the TIFF header, the image file directory (IFD) and the XML tag are read – pixel data is never loaded.
 - **No XML?** The tab shows `NO XML FOUND` and lists the TIFF tags instead.
-- **Image panel (optional)** docked on the right, based on WebView2. The image is only loaded while the panel is visible.
+- **Image panel (optional)** docked on the right: a native viewer (GDI and Windows Imaging Component, no browser
+  engine). The image is only loaded while the panel is visible.
 - Extensions: `.tiff`, `.tif` – case insensitive.
 
 ## Image panel
@@ -27,7 +28,7 @@ current image or stack until it is released or the panel is closed.
 | Auto contrast | Contrast panel: **Full** (whole image, `A`), **View** (visible region only, `V`), selectable clip percentage; **Full range** uses min..max and sets the clip to 0 % |
 | Manual contrast | Min/max sliders and number fields, drag the markers in the histogram, gamma |
 | Windowing like an X-ray viewer | Drag with the right mouse button: ↔ window width, ↕ level |
-| More | **Invert** (`I`), **Lock** (keep contrast when switching images), **PNG** (export with the current contrast), **Copy** (`Ctrl+C`, image with the current contrast to the clipboard), pixel value under the mouse in the status line |
+| More | **Invert** (`I`), **Lock** (keep contrast when switching images), **PNG** (export with the current contrast), **Copy** (`Ctrl+C`, image with the current contrast to the clipboard), **?** (mouse and keyboard help), pixel value under the mouse in the status line |
 
 New images start with auto contrast on the whole image.
 
@@ -65,27 +66,21 @@ highlighting of changed lines, clip percentage and whether the contrast panel is
    Delete the folder `plugins\NppTiffXml` of earlier versions.
 3. Restart Notepad++.
 
-Requirements: Windows 10/11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Runtime (both preinstalled on
-Windows 11).
+Requirements: Windows 10 (1607) or newer, Notepad++ 8.x (64-bit). No .NET, no WebView2.
 
 ## Building
 
 In the folder `TiffPlusPlus/` (CI: `.github/workflows/tiffplusplus.yml` in the repository root):
 
 ```bash
-msbuild src/TiffPlusPlus/TiffPlusPlus.csproj -restore -p:Configuration=Release -p:Platform=x64
+cmake -S . -B build -A x64
+cmake --build build --config Release      # -> build/Release/TiffPlusPlus.dll
+ctest --test-dir build -C Release
 ```
 
-Use `msbuild` from Visual Studio or the Build Tools (not `dotnet build`): only it creates the native exports for
-Notepad++. `dotnet build` only compiles (e.g. on Linux).
-
-Tests of the TIFF/XML logic (also run on Linux):
-
-```bash
-dotnet test tests/TiffPlusPlus.Tests
-```
-
-Optionally against a real file: set the environment variable `TIFFPP_SAMPLE` to its path.
+The TIFF/XML logic, stacks and contrast mapping (`src/core`) are platform independent; on Linux the same CMake call
+builds and runs only their unit tests (`tests/core_tests.cpp`). Optionally against a real file: set the environment
+variable `TIFFPP_SAMPLE` to its path.
 
 ## How it works
 
@@ -99,14 +94,13 @@ Optionally against a real file: set the environment variable `TIFFPP_SAMPLE` to 
   and MM.
 - **Display**: the XML is written to a read-only file `%TEMP%\TiffPlusPlus\<hash>\<image name>.xml` and opened (tab
   name = image name, highlighting by extension). A `.source` file next to it remembers the original TIFF for the image
-  panel. Entries older than 14 days are removed at startup.
-- **Single file**: the WebView2 wrappers (`Microsoft.Web.WebView2.Core/WinForms.dll`) are embedded in the plugin DLL
-  and loaded from memory. The native `WebView2Loader.dll` is extracted to `%LOCALAPPDATA%\TiffPlusPlus\loader\<x64|x86>`
-  when the panel is opened for the first time. The browser engine itself is the WebView2 Runtime installed in Windows;
-  its data folder is `TiffPlusPlus\WebView2` in the plugin config folder.
-- **Image decoding**: Windows Imaging Component (uncompressed, LZW, Deflate, PackBits, JPEG). 16-bit grayscale is passed
-  to the viewer unchanged; contrast/gamma are applied with a lookup table in the WebView. Multi-page TIFFs show the
-  first page.
+  panel. Entries older than 14 days are removed in the background when the first TIFF of a session is opened.
+- **Single file, fast start**: `TiffPlusPlus.dll` is native C++ with the C runtime linked statically. At startup the
+  plugin only registers its menu and the drop handler; the image panel, its windows and the image decoder are created
+  when the panel is shown for the first time.
+- **Image decoding**: Windows Imaging Component (uncompressed, LZW, Deflate, PackBits, JPEG) in a background thread.
+  16-bit grayscale is kept unchanged; contrast/gamma are applied with a lookup table. Multi-page TIFFs show the first
+  page.
 
 ## License
 

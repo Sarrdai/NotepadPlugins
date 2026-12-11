@@ -33,7 +33,7 @@ if(NOT WIN32)
   return()
 endif()
 
-# ---- WebView2 SDK (headers + loader DLL) --------------------------------------------------
+# ---- WebView2 SDK (headers + static loader) --------------------------------------------------
 set(WEBVIEW2_VERSION "1.0.2903.40" CACHE STRING "Microsoft.Web.WebView2 NuGet package version")
 set(WEBVIEW2_DIR "${CMAKE_BINARY_DIR}/webview2-${WEBVIEW2_VERSION}")
 if(NOT EXISTS "${WEBVIEW2_DIR}/build/native/include/WebView2.h")
@@ -69,7 +69,9 @@ add_library(MarkdownLive SHARED
 set_target_properties(MarkdownLive PROPERTIES PREFIX "" OUTPUT_NAME "MarkdownLive")
 target_compile_definitions(MarkdownLive PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00)
 target_include_directories(MarkdownLive SYSTEM PRIVATE "${WEBVIEW2_DIR}/build/native/include")
-target_link_libraries(MarkdownLive PRIVATE mdtext shlwapi gdiplus uxtheme ole32 comdlg32 shell32 user32 gdi32)
+target_link_libraries(MarkdownLive PRIVATE mdtext
+  "${WEBVIEW2_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2LoaderStatic.lib" version
+  shlwapi gdiplus uxtheme ole32 comdlg32 shell32 user32 gdi32)
 
 if(MSVC)
   target_compile_options(MarkdownLive PRIVATE /W4)
@@ -83,7 +85,6 @@ add_custom_target(package_plugin ALL
   COMMAND ${CMAKE_COMMAND} -E rm -rf "${PACKAGE_DIR}"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${PACKAGE_DIR}"
   COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:MarkdownLive>" "${PACKAGE_DIR}/"
-  COMMAND ${CMAKE_COMMAND} -E copy "${WEBVIEW2_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2Loader.dll" "${PACKAGE_DIR}/"
   COMMAND ${CMAKE_COMMAND} -E copy "${WEBVIEW2_DIR}/LICENSE.txt" "${PACKAGE_DIR}/WebView2-LICENSE.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PREVIEW_ASSETS}" "${PACKAGE_DIR}/assets"
   DEPENDS MarkdownLive

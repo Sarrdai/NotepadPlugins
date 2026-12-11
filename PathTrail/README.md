@@ -58,26 +58,31 @@ Notepad++ recent file list and session are imported once so the trail does not s
 | Key | Default | Meaning |
 |---|---|---|
 | `FolderClick` | `Explorer` | `Explorer`, `Terminal` or `Workspace` (also selectable in the panel) |
-| `RetentionDays` | `30` | Older events are removed at startup |
+| `RetentionDays` | `30` | Older events are removed when the trail is loaded |
 | `HalfLifeHours` | `24` | Half-life of the hotspot and search weighting |
 
 The trail is stored in `PathTrail\PathTrail.log` next to it: one tab separated line per event (time UTC, kind,
-seconds, path). The WebView2 data of the panel lives in `PathTrail\WebView2`.
+seconds, path). The trail is only read when the panel is shown or a file event has to be recorded; starting
+Notepad++ does not touch it.
+
+The WebView2 data of the panel lives in the shared folder `WebView2` of the plugin config folder, which MarkdownLive
+uses as well, so both panels share one browser process group.
 
 ## Requirements
 
 - Notepad++ 8.4 or newer, x64
 - Microsoft Edge WebView2 Runtime (part of Windows 10/11)
-- .NET Framework 4.8
 
 ## Build
 
 ```
-dotnet test tests/PathTrail.Tests
-msbuild src/PathTrail/PathTrail.csproj -restore -p:Configuration=Release -p:Platform=x64
+cmake -S . -B build -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release
 ```
 
-The core logic (`src/PathTrail/Core`: log, tracker, history, search, hotspots, path segments, history import) is
-platform independent and tested on .NET 8. The plugin DLL needs full-framework MSBuild on Windows for the native
-exports. The resulting `PathTrail.dll` contains everything (WebView2 parts are embedded) and goes into
-`…\Notepad++\plugins\PathTrail\`.
+The core logic (`src/core`: log, tracker, history, search, hotspots, path segments, history import, panel messages) is
+platform independent and has its own tests (`tests/core_tests.cpp`, also builds on Linux). The plugin is native C++
+with the WebView2 loader linked statically: the resulting `PathTrail.dll` is self-contained and goes into
+`…\Notepad++\plugins\PathTrail\`. Nothing is loaded at startup apart from the DLL itself; the panel and its
+WebView2 are created when the panel is shown first.

@@ -5,9 +5,9 @@ Collection of Notepad++ plugins. Each plugin lives in its own folder with its ow
 | Folder | Plugin | Technology |
 | :-- | :-- | :-- |
 | [`JSONPlusPlus/`](JSONPlusPlus) | JSON++ – synchronized, editable pretty view for compact JSON | C++20, CMake |
-| [`TiffPlusPlus/`](TiffPlusPlus) | Tiff++ – embedded XML and image viewer for TIFF | C# / .NET Framework 4.8, WebView2 |
+| [`TiffPlusPlus/`](TiffPlusPlus) | Tiff++ – embedded XML and image viewer for TIFF | C++17, CMake, Win32/WIC |
 | [`MarkdownLive/`](MarkdownLive) | Markdown Live – live preview and editing helpers | C++17, CMake, WebView2 |
-| [`PathTrail/`](PathTrail) | PathTrail – history of opened files with clickable paths, search and folder hotspots | C# / .NET Framework 4.8, WebView2 |
+| [`PathTrail/`](PathTrail) | PathTrail – history of opened files with clickable paths, search and folder hotspots | C++17, CMake, WebView2 |
 
 ## Common behavior
 
@@ -17,11 +17,14 @@ Collection of Notepad++ plugins. Each plugin lives in its own folder with its ow
   panel and in the menu) keeps a panel open on its document.
 - **Toolbar button** for each panel, with icons for light and dark mode.
 - **Settings** are stored as `<Plugin>.ini` in the Notepad++ plugin config folder
-  (`Settings > Open Plugins Config Folder`); WebView2 data of the panels lives there as well.
+  (`Settings > Open Plugins Config Folder`). The WebView2 based panels (MarkdownLive, PathTrail) share one WebView2
+  data folder there (`WebView2`), so they share one set of browser processes.
+- **Fast startup:** all plugins are native single DLLs (static C runtime, WebView2 loader linked statically). At startup
+  they only register their menus; panels, WebView2 and file access start when a plugin is used for the first time.
 
 ## Build and delivery (GitHub Actions)
 
-All plugins are built, tested and uploaded the same way on `windows-latest` (Visual Studio / MSVC or MSBuild), for
+All plugins are built, tested and uploaded the same way on `windows-latest` (Visual Studio / MSVC, CMake), for
 **x64**.
 
 | Workflow | Trigger | Result |

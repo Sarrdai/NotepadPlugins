@@ -18,16 +18,12 @@ jobs:
         working-directory: PathTrail
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - uses: microsoft/setup-msbuild@v2
-      - run: dotnet test tests/PathTrail.Tests
-      # Full-framework MSBuild is required for the native export rewriting (UnmanagedExports).
-      - run: msbuild src/PathTrail/PathTrail.csproj -restore -p:Configuration=Release -p:Platform=x64 -v:minimal
-      # Single file: the WebView2 parts are embedded in the plugin dll.
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      # Single file: the WebView2 loader is linked statically.
       - uses: ./.github/actions/upload-plugin
         with:
           name: PathTrail
-          files: PathTrail/src/PathTrail/bin/x64/Release/PathTrail.dll
+          files: PathTrail/build/Release/PathTrail.dll
           readme: PathTrail/README.md

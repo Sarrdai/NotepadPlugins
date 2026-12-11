@@ -18,16 +18,12 @@ jobs:
         working-directory: TiffPlusPlus
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - uses: microsoft/setup-msbuild@v2
-      - run: dotnet test tests/TiffPlusPlus.Tests
-      # Full-framework MSBuild is required for the native export rewriting (UnmanagedExports).
-      - run: msbuild src/TiffPlusPlus/TiffPlusPlus.csproj -restore -p:Configuration=Release -p:Platform=x64 -v:minimal
-      # Single file: the WebView2 parts are embedded in the plugin dll.
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      # Single file: native Win32 + WIC, no runtime dependencies.
       - uses: ./.github/actions/upload-plugin
         with:
           name: TiffPlusPlus
-          files: TiffPlusPlus/src/TiffPlusPlus/bin/x64/Release/TiffPlusPlus.dll
+          files: TiffPlusPlus/build/Release/TiffPlusPlus.dll
           readme: TiffPlusPlus/README.md

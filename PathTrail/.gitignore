@@ -1,6 +1,3 @@
-bin/
-obj/
-dist/
+build/
+build-*/
 .vs/
-*.user
-TestResults/
