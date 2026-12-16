@@ -20,6 +20,16 @@ static std::string show(const std::vector<std::string>& v) {
 static std::string show(bool b) {
     return b ? "true" : "false";
 }
+static std::string show(const std::vector<bool>& v) {
+    std::string out;
+    for (bool b : v) out += b ? '1' : '0';
+    return out;
+}
+static std::string show(const std::vector<size_t>& v) {
+    std::string out;
+    for (size_t n : v) out += std::to_string(n) + " ";
+    return out;
+}
 static std::string show(size_t n) {
     return std::to_string(n);
 }
@@ -104,6 +114,29 @@ int main() {
     EXPECT_EQ(changeHeading({"Title", "# One", "## Two"}, -1), (Lines{"Title", "One", "# Two"}));
     EXPECT_EQ(changeHeading({"#hashtag"}, 1), (Lines{"# #hashtag"}));
     EXPECT_EQ(changeHeading({"#"}, 1), (Lines{"## "}));
+
+    // ---- heading blocks
+    {
+        const Lines block{"# Intro", "text", "## Part", "- item", "```sh", "# comment", "```", "### Deep ###"};
+        const std::vector<bool> skip = nonMarkdownLines(block);
+        const HeadingShift more = shiftHeadings(block, 1, skip);
+        EXPECT_EQ(more.lines,
+                  (Lines{"## Intro", "text", "### Part", "- item", "```sh", "# comment", "```", "#### Deep ###"}));
+        EXPECT_EQ(more.headings, size_t{3});
+        EXPECT_EQ(more.removed.size() + more.capped.size(), size_t{0});
+        const HeadingShift less = shiftHeadings(block, -1, skip);
+        EXPECT_EQ(less.lines, (Lines{"Intro", "text", "# Part", "- item", "```sh", "# comment", "```", "## Deep ###"}));
+        EXPECT_EQ(less.removed, (std::vector<size_t>{0}));
+        const HeadingShift capped = shiftHeadings({"##### Five", "###### Six"}, 1);
+        EXPECT_EQ(capped.lines, (Lines{"###### Five", "###### Six"}));
+        EXPECT_EQ(capped.capped, (std::vector<size_t>{1}));
+        EXPECT_EQ(shiftHeadings({"plain", ""}, 1).headings, size_t{0});
+    }
+    EXPECT_EQ(linesToHeadings({"Intro", "  Background", "  - Goals", "", "Main", "\tDetail", "## Kept", "1. Last"}, 2),
+              (Lines{"## Intro", "### Background", "### Goals", "", "## Main", "#### Detail", "## Kept", "## Last"}));
+    EXPECT_EQ(nonMarkdownLines({"---", "a: 1", "---", "x", "``` inline ``` text", "<!--", "# hidden", "-->", "~~~",
+                                "```", "~~~", "y"}),
+              (std::vector<bool>{true, true, true, false, false, true, true, true, true, true, true, false}));
 
     // ---- smart enter
     {
@@ -231,6 +264,32 @@ int main() {
     EXPECT_EQ(buildToc({"text only"}), (Lines{}));
     EXPECT_EQ(buildToc({"### Only deep", "#### Deeper"}),
               (Lines{"- [Only deep](#only-deep)", "  - [Deeper](#deeper)"}));
+    {
+        // headings after inline code with triple backticks, a closing fence with info string,
+        // consecutive setext headings and skipped levels
+        const Lines doc{"# A",     "## A1", "### A11",  "``` not a fence ```",
+                        "### A12", "```js", "## code",  "```js",
+                        "```",     "## A2", "#### A2x", "Setext",
+                        "===",     "Next",  "---",      "Multi",
+                        "line",    "---"};
+        EXPECT_EQ(buildToc(doc), (Lines{"- [A](#a)", "  - [A1](#a1)", "    - [A11](#a11)", "    - [A12](#a12)",
+                                        "  - [A2](#a2)", "    - [A2x](#a2x)", "- [Setext](#setext)",
+                                        "  - [Next](#next)", "  - [Multi line](#multiline)"}));
+        EXPECT_EQ(buildToc(doc, 2), (Lines{"- [A](#a)", "  - [A1](#a1)", "  - [A2](#a2)", "- [Setext](#setext)",
+                                           "  - [Next](#next)", "  - [Multi line](#multiline)"}));
+    }
+    EXPECT_EQ(buildToc({"| a | b |", "|---|---|", "| c | d |", "", "Text", "---"}), (Lines{"- [Text](#text)"}));
+    {
+        int depth = 0;
+        EXPECT_EQ(isTocBegin("  <!-- TOC depth:3 -->", &depth), true);
+        EXPECT_EQ(depth, 3);
+        EXPECT_EQ(isTocBegin("<!-- TOC -->", &depth), true);
+        EXPECT_EQ(depth, kTocAllLevels);
+        EXPECT_EQ(isTocBegin("<!-- TOCX -->"), false);
+        EXPECT_EQ(isTocEnd("<!-- /TOC -->"), true);
+        EXPECT_EQ(tocBeginMarker(2), "<!-- TOC depth:2 -->");
+        EXPECT_EQ(tocBeginMarker(6), "<!-- TOC -->");
+    }
 
     // ---- code blocks (editor highlighting)
     {

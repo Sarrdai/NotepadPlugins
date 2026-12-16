@@ -50,7 +50,8 @@ Changing the theme, the dark mode or the Style Configurator is applied immediate
 | Pin Live Preview to Current File | – | Pin the preview to the current document or release it |
 | Bold / Italic | `Ctrl+Shift+E` / `Ctrl+Shift+I` | Toggle for the selection or the word at the caret |
 | Strikethrough, Inline Code, Code Block | – | Wrap the selection or unwrap it again |
-| Heading: Add # / Remove # | – | Change the heading level (also for several lines) |
+| Heading: Add # / Remove # | – | One line: change its heading level (a plain line becomes a heading). Several lines: shift only the headings in the selection by one level, so a whole section with its sub-sections moves; asks first if an H1 would become plain text or an H6 cannot go deeper |
+| Convert Lines to Headings | – | Turn every selected line into a heading (draft an outline): list markers are dropped, each indentation step adds a level, unindented lines become one level below the heading above the selection |
 | Toggle Bullet / Numbered List, Blockquote | – | Toggle the line prefixes of the selected lines |
 | Task: Add / Check / Uncheck | – | Create a task or tick it |
 | Insert Link | – | Uses a URL from the clipboard as target automatically |
@@ -59,6 +60,7 @@ Changing the theme, the dark mode or the Style Configurator is applied immediate
 | Table: Insert Row Above / Below, Delete Row | – | Insert or delete a row relative to the caret (header and separator rows are protected) |
 | Table: Insert Column Left / Right, Delete Column | – | Insert or delete a column; the table is realigned and the caret moves into the new cell |
 | Insert / Update Table of Contents | – | Table of contents between `<!-- TOC -->` markers |
+| Table of Contents: Max Depth… | – | Choose how many levels the table of contents shows (stored as `<!-- TOC depth:3 -->` and used as default for new ones); updates the existing table of contents |
 | Export as HTML… / PDF… | – | Export the current preview |
 
 In addition, lists, tasks and quotes are continued on **Enter** (numbered lists keep counting; Enter on an empty list

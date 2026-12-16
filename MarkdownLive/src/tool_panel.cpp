@@ -54,6 +54,7 @@ const Item kItems[] = {
     {kSeparator, nullptr},
     {MenuHeadingMore, nullptr},
     {MenuHeadingLess, nullptr},
+    {MenuLinesToHeadings, nullptr},
     {MenuBulletList, nullptr},
     {MenuNumberedList, nullptr},
     {MenuTask, nullptr},
@@ -73,6 +74,7 @@ const Item kItems[] = {
     {MenuTableDeleteColumn, nullptr},
     {kSeparator, nullptr},
     {MenuToc, nullptr},
+    {MenuTocDepth, nullptr},
     {kSeparator, nullptr},
     {MenuExportHtml, L"HTML"},
     {MenuExportPdf, L"PDF"},
@@ -252,6 +254,13 @@ void drawGlyph(Gdiplus::Graphics& g, int command, const Gdiplus::RectF& box, COL
             line(10.5f, 4.5f, 15, 4.5f);
             if (command == MenuHeadingMore) line(12.75f, 2.25f, 12.75f, 6.75f);
             break;
+        case MenuLinesToHeadings:
+            // outline lines turning into "H"
+            line(1.5f, 3.5f, 6, 3.5f);
+            line(3.5f, 8, 6, 8);
+            line(3.5f, 12.5f, 6, 12.5f);
+            text(L"H", L"Segoe UI", 12, Gdiplus::FontStyleBold, 6.5f, 1, 9.5f, 15);
+            break;
         case MenuBulletList:
             for (const float y : {3.5f, 8.0f, 12.5f}) {
                 dot(2.75f, y, 1.25f);
@@ -352,6 +361,15 @@ void drawGlyph(Gdiplus::Graphics& g, int command, const Gdiplus::RectF& box, COL
             line(2, 13.5f, 11, 13.5f);
             dot(2.75f, 6.5f, 0.9f);
             dot(2.75f, 10, 0.9f);
+            break;
+        case MenuTocDepth:
+            // outline levels with a depth arrow
+            line(1.5f, 3, 8, 3);
+            line(4, 7, 10.5f, 7);
+            line(6.5f, 11, 13, 11);
+            line(13.5f, 1.5f, 13.5f, 8.5f);
+            path({{11.5f, 6.5f}, {13.5f, 8.5f}, {15.5f, 6.5f}});
+            line(1.5f, 14.5f, 14.5f, 14.5f);
             break;
         case MenuSyncScroll:
             for (const float x : {4.5f, 11.5f}) {

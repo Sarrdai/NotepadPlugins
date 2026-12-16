@@ -14,6 +14,7 @@ void inlineCode();
 void codeBlock();
 void headingMore();
 void headingLess();
+void linesToHeadings();
 void bulletList();
 void numberedList();
 void task();
@@ -30,6 +31,7 @@ void tableColumnLeft();
 void tableColumnRight();
 void tableDeleteColumn();
 void tableOfContents();
+void tableOfContentsDepth();  // popup: max depth of the table of contents
 
 // Toggles the checkbox of the task list item in `line` (used by the preview).
 void toggleTaskAtLine(const Editor& editor, intptr_t line);

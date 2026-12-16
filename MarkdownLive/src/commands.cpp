@@ -48,15 +48,8 @@ Lines readLines(const Editor& ed, intptr_t first, intptr_t last) {
     return lines;
 }
 
-// Applies `fn` to the selected lines and keeps a sensible caret / selection.
-void transformLines(const std::function<Lines(const Lines&)>& fn) {
-    const Editor ed = Editor::current();
-    if (ed.readOnly()) return;
-    const LineRange r = selectedLines(ed);
-    const Lines before = readLines(ed, r.first, r.last);
-    const Lines after = fn(before);
-    if (after == before) return;
-
+// Replaces the lines `r` with `after` and keeps a sensible caret / selection.
+void replaceLines(const Editor& ed, const LineRange& r, const Lines& after) {
     const bool hadSelection = ed.selectionStart() != ed.selectionEnd();
     const intptr_t start = ed.lineStart(r.first);
     const intptr_t end = ed.lineEnd(r.last);
@@ -72,6 +65,93 @@ void transformLines(const std::function<Lines(const Lines&)>& fn) {
         const intptr_t caret = std::max(start, newEnd - std::max<intptr_t>(0, caretFromEnd));
         ed.select(caret, caret);
     }
+}
+
+// Applies `fn` to the selected lines.
+void transformLines(const std::function<Lines(const Lines&)>& fn) {
+    const Editor ed = Editor::current();
+    if (ed.readOnly()) return;
+    const LineRange r = selectedLines(ed);
+    const Lines before = readLines(ed, r.first, r.last);
+    const Lines after = fn(before);
+    if (after != before) replaceLines(ed, r, after);
+}
+
+// Selected lines plus the "no Markdown" mask (code blocks...) computed on the whole document.
+struct LineBlock {
+    LineRange range;
+    Lines lines;
+    std::vector<bool> skip;
+};
+
+LineBlock selectedBlock(const Editor& ed) {
+    LineBlock b{selectedLines(ed), {}, {}};
+    const Lines all = md::splitLines(ed.text());
+    const std::vector<bool> skip = md::nonMarkdownLines(all);
+    for (intptr_t l = b.range.first; l <= b.range.last && l < static_cast<intptr_t>(all.size()); ++l) {
+        b.lines.push_back(all[static_cast<size_t>(l)]);
+        b.skip.push_back(skip[static_cast<size_t>(l)]);
+    }
+    return b;
+}
+
+// Lists the headings `indices` of `block` ("line 12: ## Title"), at most a few of them.
+std::wstring describeHeadings(const Editor& ed, const LineBlock& block, const std::vector<size_t>& indices) {
+    constexpr size_t kShown = 10;
+    std::wstring text;
+    for (size_t i = 0; i < indices.size() && i < kShown; ++i) {
+        const size_t index = indices[i];
+        text += L"  line " + std::to_wstring(block.range.first + static_cast<intptr_t>(index) + 1) + L":  " +
+                toWide(block.lines[index], ed.codePage()) + L"\n";
+    }
+    if (indices.size() > kShown) text += L"  ... and " + std::to_wstring(indices.size() - kShown) + L" more\n";
+    return text;
+}
+
+// Several lines: only the headings among them move one level, the structure below them is kept.
+// A single line keeps the classic behavior (a plain line becomes a heading, H1 becomes text).
+void shiftHeadingLevel(int delta) {
+    const Editor ed = Editor::current();
+    if (ed.readOnly()) return;
+    const LineRange r = selectedLines(ed);
+    if (r.first == r.last) {
+        transformLines([delta](const Lines& l) { return md::changeHeading(l, delta); });
+        return;
+    }
+    const LineBlock block = selectedBlock(ed);
+    const md::HeadingShift shift = md::shiftHeadings(block.lines, delta, block.skip);
+    if (shift.headings == 0) {
+        showMessage(
+            L"The selection contains no headings.\n\n"
+            L"Use \"Convert Lines to Headings\" to turn every selected line into a heading.");
+        return;
+    }
+    std::wstring warning;
+    if (!shift.removed.empty())
+        warning = L"These headings are already at level 1 and would become plain text:\n\n" +
+                  describeHeadings(ed, block, shift.removed);
+    if (!shift.capped.empty())
+        warning =
+            L"These headings are already at level 6 and stay there, so they end up on the same level as "
+            L"their parent:\n\n" +
+            describeHeadings(ed, block, shift.capped);
+    if (!warning.empty() && MessageBoxW(g_npp.nppHandle, (warning + L"\nContinue?").c_str(), kPluginName,
+                                        MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) {
+        return;
+    }
+    if (shift.lines != block.lines) replaceLines(ed, r, shift.lines);
+}
+
+// Level of the closest heading above `line` (0 if there is none).
+int headingLevelAbove(const Editor& ed, intptr_t line) {
+    const Lines all = md::splitLines(ed.text());
+    const std::vector<bool> skip = md::nonMarkdownLines(all);
+    for (intptr_t l = std::min<intptr_t>(line, static_cast<intptr_t>(all.size())) - 1; l >= 0; --l) {
+        int level = 0;
+        std::string text;
+        if (!skip[static_cast<size_t>(l)] && md::parseHeading(all[static_cast<size_t>(l)], level, text)) return level;
+    }
+    return 0;
 }
 
 void wrapSelection(const std::string& marker) {
@@ -228,10 +308,19 @@ void codeBlock() {
 }
 
 void headingMore() {
-    transformLines([](const Lines& l) { return md::changeHeading(l, 1); });
+    shiftHeadingLevel(1);
 }
 void headingLess() {
-    transformLines([](const Lines& l) { return md::changeHeading(l, -1); });
+    shiftHeadingLevel(-1);
+}
+void linesToHeadings() {
+    const Editor ed = Editor::current();
+    if (ed.readOnly()) return;
+    const LineBlock block = selectedBlock(ed);
+    // the draft becomes the next level below the section it is written in
+    const int base = std::min(6, headingLevelAbove(ed, block.range.first) + 1);
+    const Lines after = md::linesToHeadings(block.lines, base, block.skip);
+    if (after != block.lines) replaceLines(ed, block.range, after);
 }
 void bulletList() {
     transformLines([](const Lines& l) { return md::toggleLinePrefix(l, md::LinePrefix::Bullet); });
@@ -444,40 +533,82 @@ void tableDeleteColumn() {
     applyTableEdit(md::TableOp::DeleteColumn);
 }
 
-void tableOfContents() {
-    const Editor ed = Editor::current();
-    if (ed.readOnly()) return;
+namespace {
+
+struct TocLocation {
+    intptr_t begin = -1, end = -1;  // marker lines, -1 if there is no table of contents
+    int depth = md::kTocAllLevels;
+};
+
+TocLocation findToc(const Lines& lines) {
+    TocLocation toc;
+    const std::vector<bool> skip = md::nonMarkdownLines(lines);  // markers in code blocks are examples
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (skip[i]) continue;
+        if (toc.begin < 0 && md::isTocBegin(lines[i], &toc.depth)) {
+            toc.begin = static_cast<intptr_t>(i);
+        } else if (toc.begin >= 0 && md::isTocEnd(lines[i])) {
+            toc.end = static_cast<intptr_t>(i);
+            return toc;
+        }
+    }
+    return {};
+}
+
+// Inserts a new or updates the existing table of contents; depth < 1 keeps the stored depth.
+void writeToc(const Editor& ed, int depth) {
     const Lines lines = md::splitLines(ed.text());
-    const Lines toc = md::buildToc(lines);
+    const TocLocation location = findToc(lines);
+    const bool exists = location.begin >= 0;
+    if (depth < 1) depth = exists ? location.depth : g_settings.tocDepth;
+    const Lines toc = md::buildToc(lines, depth);
     if (toc.empty()) {
         showMessage(L"No headings found.");
         return;
     }
-    auto isMarker = [](const std::string& line, const char* marker) {
-        const size_t a = line.find_first_not_of(" \t");
-        const size_t b = line.find_last_not_of(" \t");
-        return a != std::string::npos && line.substr(a, b - a + 1) == marker;
-    };
-    intptr_t begin = -1, end = -1;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (begin < 0 && isMarker(lines[i], md::kTocBegin))
-            begin = static_cast<intptr_t>(i);
-        else if (begin >= 0 && isMarker(lines[i], md::kTocEnd)) {
-            end = static_cast<intptr_t>(i);
-            break;
-        }
-    }
     const std::string eol = ed.eol();
     const std::string body = md::joinLines(toc, eol) + eol;
+    const std::string begin = md::tocBeginMarker(depth);
     UndoGroup undo(ed);
-    if (begin >= 0 && end > begin) {
-        // update the existing table of contents
-        ed.replaceRange(ed.lineStart(begin + 1), ed.lineStart(end), body);
+    if (exists) {
+        ed.replaceRange(ed.lineStart(location.begin), ed.lineStart(location.end), begin + eol + body);
         return;
     }
     std::string prefix;
     const intptr_t pos = blockInsertPosition(ed, prefix);
-    ed.replaceRange(pos, pos, prefix + md::kTocBegin + eol + body + md::kTocEnd + eol);
+    ed.replaceRange(pos, pos, prefix + begin + eol + body + md::kTocEnd + eol);
+}
+
+}  // namespace
+
+void tableOfContents() {
+    const Editor ed = Editor::current();
+    if (ed.readOnly()) return;
+    writeToc(ed, 0);
+}
+
+void tableOfContentsDepth() {
+    const Editor ed = Editor::current();
+    const TocLocation location = findToc(md::splitLines(ed.text()));
+    const int current = location.begin >= 0 ? location.depth : g_settings.tocDepth;
+
+    const HMENU menu = CreatePopupMenu();
+    for (int d = 1; d <= md::kTocAllLevels; ++d) {
+        std::wstring label = std::to_wstring(d) + (d == 1 ? L" level" : L" levels");
+        if (d == md::kTocAllLevels) label += L" (all)";
+        AppendMenuW(menu, MF_STRING | (d == current ? MF_CHECKED : 0), static_cast<UINT_PTR>(d), label.c_str());
+    }
+    POINT cursor;
+    GetCursorPos(&cursor);
+    SetForegroundWindow(g_npp.nppHandle);
+    const int depth = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x, cursor.y, 0,
+                                     g_npp.nppHandle, nullptr);
+    DestroyMenu(menu);
+    if (depth < 1) return;
+
+    g_settings.tocDepth = depth;  // default for new tables of contents
+    g_settings.save();
+    if (location.begin >= 0 && !ed.readOnly()) writeToc(ed, depth);
 }
 
 void smartEnter() {

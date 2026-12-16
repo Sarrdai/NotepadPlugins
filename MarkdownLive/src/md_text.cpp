@@ -725,39 +725,21 @@ bool isDropped(char32_t c) {
     return false;
 }
 
-struct Heading {
-    int level;
-    std::string text;
-};
-
-bool parseAtxHeading(const std::string& line, Heading& h) {
-    size_t i = 0;
-    while (i < line.size() && i < 3 && line[i] == ' ') ++i;
-    size_t j = i;
-    while (j < line.size() && line[j] == '#') ++j;
-    const size_t level = j - i;
-    if (level < 1 || level > 6) return false;
-    if (j < line.size() && !isSpace(line[j])) return false;
-    std::string text = trim(line.substr(j));
-    // optional closing sequence: "## Title ##"
-    size_t end = text.size();
-    while (end > 0 && text[end - 1] == '#') --end;
-    if (end < text.size() && (end == 0 || isSpace(text[end - 1]))) text = trim(text.substr(0, end));
-    h.level = static_cast<int>(level);
-    h.text = text;
-    return true;
+bool isTableDelimiterRow(const std::string& line) {
+    const std::string t = trim(line);
+    return t.find('|') != std::string::npos && t.find('-') != std::string::npos &&
+           t.find_first_not_of("|-: \t") == std::string::npos;
 }
 
-bool isFence(const std::string& line, char& fenceChar, size_t& fenceLen) {
-    size_t i = 0;
-    while (i < line.size() && i < 3 && line[i] == ' ') ++i;
-    if (i >= line.size() || (line[i] != '`' && line[i] != '~')) return false;
-    size_t j = i;
-    while (j < line.size() && line[j] == line[i]) ++j;
-    if (j - i < 3) return false;
-    fenceChar = line[i];
-    fenceLen = j - i;
-    return true;
+// Can `line` start (or continue) a paragraph? Approximation that keeps lists and quotes out.
+bool isParagraphLine(const std::string& line, bool first) {
+    const std::string t = trim(line);
+    int level = 0;
+    std::string ignored;
+    if (t.empty() || isThematicBreak(line) || parseHeading(line, level, ignored)) return false;
+    const LineParts p = parseLine(line);
+    if (!p.marker.empty() || !p.quote.empty()) return false;
+    return !first || (p.indent.size() < 4 && p.indent.find('\t') == std::string::npos && t[0] != '<');
 }
 
 bool isSetextUnderline(const std::string& line, char ch) {
@@ -830,65 +812,245 @@ std::string headingPlainText(const std::string& s) {
     return trim(out);
 }
 
-std::vector<std::string> buildToc(const std::vector<std::string>& lines) {
-    std::vector<Heading> headings;
-    bool inFence = false, inToc = false;
-    char fenceChar = 0;
-    size_t fenceLen = 0;
+// =================================================================================================
+// heading blocks
+// =================================================================================================
 
-    size_t start = 0;
+bool parseHeading(const std::string& line, int& level, std::string& text) {
+    size_t i = 0;
+    while (i < line.size() && i < 3 && line[i] == ' ') ++i;
+    size_t j = i;
+    while (j < line.size() && line[j] == '#') ++j;
+    const size_t count = j - i;
+    if (count < 1 || count > 6) return false;
+    if (j < line.size() && !isSpace(line[j])) return false;
+    std::string t = trim(line.substr(j));
+    // optional closing sequence: "## Title ##"
+    size_t end = t.size();
+    while (end > 0 && t[end - 1] == '#') --end;
+    if (end < t.size() && (end == 0 || isSpace(t[end - 1]))) t = trim(t.substr(0, end));
+    level = static_cast<int>(count);
+    text = t;
+    return true;
+}
+
+namespace {
+
+size_t leadingSpaces(const std::string& line) {
+    size_t i = 0;
+    while (i < line.size() && line[i] == ' ') ++i;
+    return i;
+}
+
+// Opening / closing code fence (CommonMark): up to 3 spaces, at least 3 '`' or '~'.
+bool parseFence(const std::string& line, char& fenceChar, size_t& fenceLen, std::string& info) {
+    const size_t i = leadingSpaces(line);
+    if (i > 3 || i >= line.size() || (line[i] != '`' && line[i] != '~')) return false;
+    size_t j = i;
+    while (j < line.size() && line[j] == line[i]) ++j;
+    if (j - i < 3) return false;
+    info = trim(line.substr(j));
+    // "```code``` text" is inline code, not a fence
+    if (line[i] == '`' && info.find('`') != std::string::npos) return false;
+    fenceChar = line[i];
+    fenceLen = j - i;
+    return true;
+}
+
+}  // namespace
+
+std::vector<bool> nonMarkdownLines(const std::vector<std::string>& lines) {
+    std::vector<bool> skip(lines.size(), false);
+    size_t i = 0;
     if (!lines.empty() && trim(lines[0]) == "---") {  // front matter
-        for (size_t i = 1; i < lines.size(); ++i) {
-            const std::string t = trim(lines[i]);
+        for (size_t k = 1; k < lines.size(); ++k) {
+            const std::string t = trim(lines[k]);
             if (t == "---" || t == "...") {
-                start = i + 1;
+                std::fill(skip.begin(), skip.begin() + static_cast<std::ptrdiff_t>(k + 1), true);
+                i = k + 1;
                 break;
             }
         }
     }
-
-    for (size_t i = start; i < lines.size(); ++i) {
+    while (i < lines.size()) {
         const std::string& line = lines[i];
-        char fc = 0;
-        size_t fl = 0;
-        if (isFence(line, fc, fl)) {
-            if (!inFence) {
-                inFence = true;
-                fenceChar = fc;
-                fenceLen = fl;
-            } else if (fc == fenceChar && fl >= fenceLen)
-                inFence = false;
+        char fenceChar = 0;
+        size_t fenceLen = 0;
+        std::string info;
+        if (parseFence(line, fenceChar, fenceLen, info)) {
+            skip[i++] = true;
+            // an unclosed fence runs to the end of the document
+            for (; i < lines.size(); ++i) {
+                skip[i] = true;
+                char c = 0;
+                size_t len = 0;
+                std::string rest;
+                if (parseFence(lines[i], c, len, rest) && c == fenceChar && len >= fenceLen && rest.empty()) {
+                    ++i;
+                    break;
+                }
+            }
             continue;
         }
-        if (inFence) continue;
-        const std::string t = trim(line);
-        if (t == kTocBegin) {
+        const size_t indent = leadingSpaces(line);
+        if (indent <= 3 && startsWith(line, "<!--", indent) && line.find("-->", indent + 4) == std::string::npos) {
+            // multi-line HTML comment
+            for (; i < lines.size(); ++i) {
+                skip[i] = true;
+                if (lines[i].find("-->") != std::string::npos) {
+                    ++i;
+                    break;
+                }
+            }
+            continue;
+        }
+        ++i;
+    }
+    return skip;
+}
+
+HeadingShift shiftHeadings(const std::vector<std::string>& lines, int delta, const std::vector<bool>& skip) {
+    HeadingShift r;
+    r.lines = lines;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (i < skip.size() && skip[i]) continue;
+        int level = 0;
+        std::string text;
+        if (!parseHeading(lines[i], level, text)) continue;
+        ++r.headings;
+        const int next = level + delta;
+        if (next < 1) {
+            r.removed.push_back(i);
+            r.lines[i] = text;
+        } else if (next > 6) {
+            r.capped.push_back(i);  // stays H6
+        } else if (next != level) {
+            const size_t hashes = leadingSpaces(lines[i]);
+            const std::string rest = lines[i].substr(hashes + static_cast<size_t>(level));
+            r.lines[i] = std::string(static_cast<size_t>(next), '#') + (isBlank(rest) ? " " : rest);
+        }
+    }
+    return r;
+}
+
+std::vector<std::string> linesToHeadings(const std::vector<std::string>& lines, int baseLevel,
+                                         const std::vector<bool>& skip) {
+    struct Candidate {
+        size_t index;
+        size_t indent;  // columns, a tab counts as 4
+        std::string text;
+    };
+    std::vector<Candidate> candidates;
+    size_t unit = 0;  // smallest indentation step
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const std::string& line = lines[i];
+        int level = 0;
+        std::string ignored;
+        if ((i < skip.size() && skip[i]) || isBlank(line) || parseHeading(line, level, ignored)) continue;
+        const LineParts p = parseLine(line);
+        const std::string text = trim(p.marker.empty() ? line : p.rest);
+        if (text.empty()) continue;
+        size_t columns = 0;
+        for (char c : p.indent) columns = c == '\t' ? (columns / 4 + 1) * 4 : columns + 1;
+        if (columns > 0 && (unit == 0 || columns < unit)) unit = columns;
+        candidates.push_back({i, columns, text});
+    }
+    std::vector<std::string> out = lines;
+    for (const auto& c : candidates) {
+        const size_t steps = unit == 0 ? 0 : c.indent / unit;
+        const int level = std::max(1, std::min(6, baseLevel + static_cast<int>(steps)));
+        out[c.index] = std::string(static_cast<size_t>(level), '#') + " " + c.text;
+    }
+    return out;
+}
+
+// =================================================================================================
+// table of contents (continued)
+// =================================================================================================
+
+bool isTocBegin(const std::string& line, int* depth) {
+    const std::string t = trim(line);
+    if (!startsWith(t, "<!--") || !endsWith(t, "-->")) return false;
+    const std::string inner = trim(t.substr(4, t.size() - 7));
+    if (inner != "TOC" && !startsWith(inner, "TOC ")) return false;
+    int d = kTocAllLevels;
+    const size_t key = inner.find("depth");
+    if (key != std::string::npos) {
+        size_t k = key + 5;
+        while (k < inner.size() && (isSpace(inner[k]) || inner[k] == ':' || inner[k] == '=')) ++k;
+        if (k < inner.size() && inner[k] >= '1' && inner[k] <= '6') d = inner[k] - '0';
+    }
+    if (depth) *depth = d;
+    return true;
+}
+
+bool isTocEnd(const std::string& line) {
+    return trim(line) == kTocEnd;
+}
+
+std::string tocBeginMarker(int depth) {
+    if (depth < 1 || depth >= kTocAllLevels) return kTocBegin;
+    return "<!-- TOC depth:" + std::to_string(depth) + " -->";
+}
+
+std::vector<std::string> buildToc(const std::vector<std::string>& lines, int maxDepth) {
+    struct Heading {
+        int level;
+        std::string text;
+        std::string slugText;  // multi-line headings: the preview drops the line breaks for the id
+    };
+    std::vector<Heading> headings;
+    const std::vector<bool> skip = nonMarkdownLines(lines);
+    bool inToc = false;
+    bool blockStart = true;  // the previous line ended a block: a setext heading may start here
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const bool startsBlock = blockStart;
+        blockStart = true;
+        if (skip[i]) continue;
+        const std::string& line = lines[i];
+        if (isTocBegin(line)) {
             inToc = true;
             continue;
         }
-        if (t == kTocEnd) {
+        if (isTocEnd(line)) {
             inToc = false;
             continue;
         }
         if (inToc) continue;
 
         Heading h{};
-        if (parseAtxHeading(line, h)) {
+        if (parseHeading(line, h.level, h.text)) {
             if (!h.text.empty()) headings.push_back(h);
             continue;
         }
-        // setext heading: text line followed by === or ---
-        if (i + 1 < lines.size() && !t.empty() && (i == start || isBlank(lines[i - 1]))) {
-            const LineParts p = parseLine(line);
-            if (p.marker.empty() && p.quote.empty() && p.indent.size() < 4 && t.find('|') == std::string::npos) {
-                if (isSetextUnderline(lines[i + 1], '=')) {
-                    headings.push_back({1, t});
-                    ++i;
-                } else if (isSetextUnderline(lines[i + 1], '-') && trim(lines[i + 1]).size() >= 2) {
-                    headings.push_back({2, t});
-                    ++i;
-                }
+        // setext heading: paragraph followed by === or ---
+        const std::string t = trim(line);
+        blockStart = t.empty() || isThematicBreak(line);
+        if (startsBlock && !blockStart && (line[0] == '\t' || startsWith(line, "    "))) {
+            blockStart = true;  // indented code block: the next unindented line starts a new block
+            continue;
+        }
+        if (t.find('|') != std::string::npos && i + 1 < lines.size() && isTableDelimiterRow(lines[i + 1])) {
+            while (i + 1 < lines.size() && !isBlank(lines[i + 1])) ++i;  // GFM table
+            blockStart = true;
+            continue;
+        }
+        if (!startsBlock || !isParagraphLine(line, true)) continue;
+        std::string text = t, slugText = t;
+        for (size_t j = i + 1; j < lines.size() && !skip[j]; ++j) {
+            const int level = isSetextUnderline(lines[j], '=')                                 ? 1
+                              : isSetextUnderline(lines[j], '-') && trim(lines[j]).size() >= 2 ? 2
+                                                                                               : 0;
+            if (level > 0) {
+                headings.push_back({level, text, slugText});
+                blockStart = true;
+                i = j;
+                break;
             }
+            if (!isParagraphLine(lines[j], false)) break;
+            text += " " + trim(lines[j]);
+            slugText += trim(lines[j]);
+            i = j;  // continuation lines cannot be headings
         }
     }
 
@@ -897,7 +1059,7 @@ std::vector<std::string> buildToc(const std::vector<std::string>& lines) {
     std::vector<std::string> slugs;
     for (auto& h : headings) {
         h.text = headingPlainText(h.text);
-        const std::string base = slugify(h.text);
+        const std::string base = slugify(h.slugText.empty() ? h.text : headingPlainText(h.slugText));
         const int count = seen[base]++;
         slugs.push_back(count == 0 ? base : base + "-" + std::to_string(count));
     }
@@ -909,16 +1071,24 @@ std::vector<std::string> buildToc(const std::vector<std::string>& lines) {
 
     int minLevel = 6;
     for (size_t i = first; i < headings.size(); ++i) minLevel = std::min(minLevel, headings[i].level);
+    const int lastLevel = minLevel + std::max(1, maxDepth) - 1;
 
+    // nesting follows the parent entries: a skipped level (## -> ####) is indented by one step only,
+    // otherwise the list would turn into an indented code block / lazy continuation line
+    std::vector<int> parents;  // heading levels of the open entries
     std::vector<std::string> out;
     for (size_t i = first; i < headings.size(); ++i) {
+        const int level = headings[i].level;
+        if (level > lastLevel) continue;
+        while (!parents.empty() && parents.back() >= level) parents.pop_back();
+        const size_t depth = parents.size();
+        parents.push_back(level);
         std::string text;
         for (char c : headings[i].text) {
             if (c == '[' || c == ']') text += '\\';
             text += c;
         }
-        out.push_back(std::string(static_cast<size_t>(headings[i].level - minLevel) * 2, ' ') + "- [" + text + "](#" +
-                      slugs[i] + ")");
+        out.push_back(std::string(depth * 2, ' ') + "- [" + text + "](#" + slugs[i] + ")");
     }
     return out;
 }
