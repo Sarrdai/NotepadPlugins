@@ -22,6 +22,7 @@ struct Settings {
     bool autoOpen = false;
     bool highlightCode = true;  // color fenced code blocks in the editor
     PanelPosition panel = PanelPosition::Hidden;
+    int tocDepth = 6;  // default max depth of new tables of contents (6 = all levels)
 
     void load();
     void save() const;
@@ -42,6 +43,7 @@ enum MenuIndex {
     MenuSep2,
     MenuHeadingMore,
     MenuHeadingLess,
+    MenuLinesToHeadings,
     MenuBulletList,
     MenuNumberedList,
     MenuTask,
@@ -59,6 +61,7 @@ enum MenuIndex {
     MenuTableColumnRight,
     MenuTableDeleteColumn,
     MenuToc,
+    MenuTocDepth,
     MenuSep4,
     MenuExportHtml,
     MenuExportPdf,

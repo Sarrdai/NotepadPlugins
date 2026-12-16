@@ -33,8 +33,31 @@ std::vector<std::string> toggleLinePrefix(const std::vector<std::string>& lines,
 std::string toggleTask(const std::string& line);
 bool isTaskLine(const std::string& line);
 
-// delta > 0 adds '#', delta < 0 removes '#'
+// delta > 0 adds '#', delta < 0 removes '#'; every non-blank line is affected (plain lines become headings)
 std::vector<std::string> changeHeading(const std::vector<std::string>& lines, int delta);
+
+// ATX heading ("## Title ##"): level 1..6 and the text without the markers.
+bool parseHeading(const std::string& line, int& level, std::string& text);
+
+// Marks the lines that can never be headings: fenced code blocks (with their fences), front matter
+// and multi-line HTML comments.
+std::vector<bool> nonMarkdownLines(const std::vector<std::string>& documentLines);
+
+struct HeadingShift {
+    std::vector<std::string> lines;
+    size_t headings = 0;          // number of headings in the block
+    std::vector<size_t> removed;  // H1 headings that become plain text (delta < 0)
+    std::vector<size_t> capped;   // H6 headings that cannot go deeper (delta > 0)
+};
+
+// Shifts only the existing headings of a block by `delta` levels; other lines are kept.
+// `skip[i]` marks lines that are no Markdown (see nonMarkdownLines); may be empty.
+HeadingShift shiftHeadings(const std::vector<std::string>& lines, int delta, const std::vector<bool>& skip = {});
+
+// Turns every non-blank line that is no heading yet into a heading (list markers are dropped).
+// Unindented lines get `baseLevel`, each indentation step adds one level (outline drafts).
+std::vector<std::string> linesToHeadings(const std::vector<std::string>& lines, int baseLevel,
+                                         const std::vector<bool>& skip = {});
 
 // ---- smart enter --------------------------------------------------------------------------
 
@@ -76,11 +99,18 @@ TableEdit editTable(const std::vector<std::string>& lines, size_t row, size_t co
 
 extern const char* const kTocBegin;  // "<!-- TOC -->"
 extern const char* const kTocEnd;    // "<!-- /TOC -->"
+constexpr int kTocAllLevels = 6;
+
+// "<!-- TOC -->" or "<!-- TOC depth:3 -->"; `depth` receives the stored depth (kTocAllLevels if none).
+bool isTocBegin(const std::string& line, int* depth = nullptr);
+bool isTocEnd(const std::string& line);
+std::string tocBeginMarker(int depth);
 
 std::string slugify(const std::string& text);
 std::string headingPlainText(const std::string& headingMarkdown);
-// Returns the list lines of the table of contents (without the TOC markers).
-std::vector<std::string> buildToc(const std::vector<std::string>& documentLines);
+// Returns the list lines of the table of contents (without the TOC markers). `maxDepth` limits the
+// number of nesting levels, counted from the topmost heading level in the table.
+std::vector<std::string> buildToc(const std::vector<std::string>& documentLines, int maxDepth = kTocAllLevels);
 
 // ---- helpers ----------------------------------------------------------------------------------
 

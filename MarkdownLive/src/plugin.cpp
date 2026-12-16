@@ -162,6 +162,7 @@ void initMenu() {
     addItem(MenuCodeBlock, L"Code Block", commands::codeBlock);
     addItem(MenuHeadingMore, L"Heading: Add #", commands::headingMore);
     addItem(MenuHeadingLess, L"Heading: Remove #", commands::headingLess);
+    addItem(MenuLinesToHeadings, L"Convert Lines to Headings", commands::linesToHeadings);
     addItem(MenuBulletList, L"Toggle Bullet List", commands::bulletList);
     addItem(MenuNumberedList, L"Toggle Numbered List", commands::numberedList);
     addItem(MenuTask, L"Task: Add / Check / Uncheck", commands::task);
@@ -178,6 +179,7 @@ void initMenu() {
     addItem(MenuTableColumnRight, L"Table: Insert Column Right", commands::tableColumnRight);
     addItem(MenuTableDeleteColumn, L"Table: Delete Column", commands::tableDeleteColumn);
     addItem(MenuToc, L"Insert / Update Table of Contents", commands::tableOfContents);
+    addItem(MenuTocDepth, L"Table of Contents: Max Depth...", commands::tableOfContentsDepth);
     addItem(MenuExportHtml, L"Export as HTML...", cmdExportHtml);
     addItem(MenuExportPdf, L"Export as PDF...", cmdExportPdf);
     addItem(MenuPinPreview, L"Pin Live Preview to Current File", cmdPinPreview);
@@ -277,6 +279,8 @@ void Settings::load() {
     highlightCode = GetPrivateProfileIntW(L"Settings", L"HighlightCode", 1, ini.c_str()) != 0;
     const UINT position = GetPrivateProfileIntW(L"Settings", L"Panel", 0, ini.c_str());
     panel = position == 1 ? PanelPosition::Top : position == 2 ? PanelPosition::Bottom : PanelPosition::Hidden;
+    tocDepth =
+        std::max(1, std::min(6, static_cast<int>(GetPrivateProfileIntW(L"Settings", L"TocDepth", 6, ini.c_str()))));
 }
 
 void Settings::save() const {
@@ -286,6 +290,7 @@ void Settings::save() const {
     WritePrivateProfileStringW(L"Settings", L"AutoOpen", autoOpen ? L"1" : L"0", ini.c_str());
     WritePrivateProfileStringW(L"Settings", L"HighlightCode", highlightCode ? L"1" : L"0", ini.c_str());
     WritePrivateProfileStringW(L"Settings", L"Panel", std::to_wstring(static_cast<int>(panel)).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"Settings", L"TocDepth", std::to_wstring(tocDepth).c_str(), ini.c_str());
 }
 
 void setMenuCheck(MenuIndex index, bool checked) {
